@@ -1,0 +1,50 @@
+name: Prüfen & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Abhängigkeiten
+        run: pip install -r requirements.txt pytest
+      - name: Python-Syntax
+        run: python -m compileall -q cnc_dashboard run.py
+      - name: JavaScript-Syntax
+        run: for f in cnc_dashboard/static/js/*.js; do node --check "$f"; done
+      - name: Backend-Tests (GRBL-Simulator)
+        run: python -m pytest -q tests
+      - name: CAM-Test (STEP → G-Code)
+        run: node tests/cam_test.js
+      - name: Profile prüfen
+        run: python -c "import json; [json.load(open('cnc_dashboard/defaults/'+f)) for f in ('materials.json','tools.json')]"
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZIP bauen
+        run: |
+          NAME=CNC-Dashboard-MK1-${GITHUB_REF_NAME}
+          mkdir -p "/tmp/$NAME"
+          git archive HEAD | tar -x -C "/tmp/$NAME"
+          (cd /tmp && zip -qr "$GITHUB_WORKSPACE/$NAME.zip" "$NAME")
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: CNC-Dashboard-MK1-*.zip
